@@ -5,6 +5,7 @@ from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 
 import models, schemas
 from database import SessionLocal
@@ -130,3 +131,79 @@ def login(form: OAuth2PasswordRequestForm = Depends(),
 @app.get("/me", response_model=schemas.UserOut)
 def me(user=Depends(get_current_user)):
     return user
+
+# ---------- Orders ----------
+@app.post("/orders", response_model=schemas.OrderOut)
+def create_order(data: schemas.OrderCreate, db: Session = Depends(get_db),
+                 user=Depends(get_current_user)):
+    if not data.items:
+        raise HTTPException(400, "Keranjang kosong")
+    order = models.Order(user_id=user.id, address=data.address, total=0)
+    total = 0
+    for it in data.items:
+        if it.quantity < 1:
+            raise HTTPException(400, "Jumlah minimal 1")
+        p = db.get(models.Product, it.product_id)
+        if not p:
+            raise HTTPException(404, f"Produk {it.product_id} tidak ditemukan")
+        if p.stock < it.quantity:
+            raise HTTPException(400, f"Stok {p.name} tidak cukup")
+        p.stock -= it.quantity
+        total += p.price * it.quantity
+        order.items.append(models.OrderItem(
+            product_id=p.id, quantity=it.quantity, price=p.price))
+    order.total = total
+    db.add(order)
+    db.commit()
+    db.refresh(order)
+    return order
+
+
+@app.get("/orders/me", response_model=List[schemas.OrderOut])
+def my_orders(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return (db.query(models.Order)
+            .filter(models.Order.user_id == user.id)
+            .order_by(models.Order.created_at.desc()).all())
+
+
+@app.get("/orders", response_model=List[schemas.OrderOut],
+         dependencies=[Depends(require_admin)])
+def all_orders(db: Session = Depends(get_db)):
+    return db.query(models.Order).order_by(models.Order.created_at.desc()).all()
+
+
+@app.post("/orders/{order_id}/pay", response_model=schemas.OrderOut)
+def pay_order(order_id: int, db: Session = Depends(get_db),
+              user=Depends(get_current_user)):
+    order = db.get(models.Order, order_id)
+    if not order or order.user_id != user.id:
+        raise HTTPException(404, "Pesanan tidak ditemukan")
+    order.payment_status = "paid"
+    db.commit()
+    db.refresh(order)
+    return order
+
+
+@app.put("/orders/{order_id}/status", response_model=schemas.OrderOut,
+         dependencies=[Depends(require_admin)])
+def update_order_status(order_id: int, data: schemas.StatusUpdate,
+                        db: Session = Depends(get_db)):
+    if data.status not in ["pending", "processing", "shipped", "completed", "cancelled"]:
+        raise HTTPException(400, "Status tidak valid")
+    order = db.get(models.Order, order_id)
+    if not order:
+        raise HTTPException(404, "Pesanan tidak ditemukan")
+    order.status = data.status
+    db.commit()
+    db.refresh(order)
+    return order
+
+
+@app.get("/admin/summary", dependencies=[Depends(require_admin)])
+def sales_summary(db: Session = Depends(get_db)):
+    day = func.date(models.Order.created_at)
+    rows = (db.query(day, func.count(models.Order.id),
+                     func.coalesce(func.sum(models.Order.total), 0))
+            .filter(models.Order.payment_status == "paid")
+            .group_by(day).order_by(day).all())
+    return [{"date": str(d), "orders": c, "revenue": float(t)} for d, c, t in rows]

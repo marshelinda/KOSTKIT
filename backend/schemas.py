@@ -1,4 +1,5 @@
-from typing import Optional
+from typing import List, Optional
+from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 class CategoryCreate(BaseModel):
@@ -35,3 +36,31 @@ class UserOut(BaseModel):
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+class OrderItemIn(BaseModel):
+    product_id: int
+    quantity: int
+
+class OrderCreate(BaseModel):
+    address: str
+    items: List[OrderItemIn]
+
+class OrderItemOut(BaseModel):
+    product_id: int
+    quantity: int
+    price: float
+    model_config = ConfigDict(from_attributes=True)
+
+class OrderOut(BaseModel):
+    id: int
+    user_id: int
+    address: str
+    total: float
+    status: str
+    payment_status: str
+    created_at: datetime
+    items: List[OrderItemOut]
+    model_config = ConfigDict(from_attributes=True)
+
+class StatusUpdate(BaseModel):
+    status: str
