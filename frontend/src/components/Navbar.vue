@@ -1,4 +1,3 @@
-
 <template>
   <nav class="navbar">
     <div class="nav-container">
@@ -35,6 +34,21 @@
           <RouterLink to="/register" class="signup-btn">
             Sign Up
           </RouterLink>
+        </template>
+
+        <!-- Admin -->
+        <template v-else-if="isAdmin">
+          <RouterLink to="/admin" class="login-link">
+            Dashboard
+          </RouterLink>
+
+          <button
+            class="logout-btn"
+            @click="handleLogout"
+          >
+            <span>↪</span>
+            Logout
+          </button>
         </template>
 
         <!-- Customer -->
@@ -78,6 +92,12 @@ const authStore = useAuthStore()
 const isCustomer = computed(() => {
   return authStore.isAuthenticated &&
     authStore.user?.role === 'customer'
+})
+
+// Check admin role
+const isAdmin = computed(() => {
+  return authStore.isAuthenticated &&
+    authStore.user?.role === 'admin'
 })
 
 // Logout

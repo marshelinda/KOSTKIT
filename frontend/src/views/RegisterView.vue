@@ -1,4 +1,3 @@
-
 <template>
   <main class="auth-page">
     <section class="auth-container">
@@ -50,8 +49,15 @@
                 type="password" placeholder="Confirm your password" required />
             </div>
 
-            <button type="submit" class="auth-submit-btn">
-              Create Account
+            <p
+              v-if="errorMessage"
+              style="color: #b3261e; font-size: 14px; margin-bottom: 12px"
+            >
+              {{ errorMessage }}
+            </p>
+
+            <button type="submit" class="auth-submit-btn" :disabled="loading">
+              {{ loading ? 'Loading...' : 'Create Account' }}
             </button>
           </form>
 
@@ -69,19 +75,36 @@
 
 <script setup>
 import { ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
+import { useAuthStore } from '../stores/auth'
+
+const router = useRouter()
+const authStore = useAuthStore()
 
 const name = ref('')
 const email = ref('')
 const password = ref('')
 const confirmPassword = ref('')
+const errorMessage = ref('')
+const loading = ref(false)
 
-function handleRegister() {
+async function handleRegister() {
+  errorMessage.value = ''
+
   if (password.value !== confirmPassword.value) {
-    alert('Password dan konfirmasi password tidak sama.')
+    errorMessage.value = 'Password dan konfirmasi password tidak sama.'
     return
   }
 
-  alert('Register belum terhubung dengan backend.')
+  loading.value = true
+
+  try {
+    await authStore.register(name.value, email.value, password.value)
+    router.push('/')
+  } catch (error) {
+    errorMessage.value = error.message
+  } finally {
+    loading.value = false
+  }
 }
 </script>

@@ -1,4 +1,3 @@
-
 <template>
   <main class="auth-page">
     <section class="auth-container">
@@ -48,8 +47,15 @@
               />
             </div>
 
-            <button type="submit" class="auth-submit-btn">
-              Login
+            <p
+              v-if="errorMessage"
+              style="color: #b3261e; font-size: 14px; margin-bottom: 12px"
+            >
+              {{ errorMessage }}
+            </p>
+
+            <button type="submit" class="auth-submit-btn" :disabled="loading">
+              {{ loading ? 'Loading...' : 'Login' }}
             </button>
           </form>
 
@@ -67,7 +73,6 @@
   </main>
 </template>
 
-
 <script setup>
 import { ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -80,12 +85,14 @@ const authStore = useAuthStore()
 const email = ref('')
 const password = ref('')
 const errorMessage = ref('')
+const loading = ref(false)
 
-function handleLogin() {
+async function handleLogin() {
   errorMessage.value = ''
+  loading.value = true
 
   try {
-    const user = authStore.login(email.value, password.value)
+    const user = await authStore.login(email.value, password.value)
 
     if (user.role === 'admin') {
       router.push('/admin')
@@ -94,7 +101,8 @@ function handleLogin() {
     }
   } catch (error) {
     errorMessage.value = error.message
+  } finally {
+    loading.value = false
   }
 }
 </script>
-
