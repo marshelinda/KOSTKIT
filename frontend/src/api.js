@@ -10,10 +10,29 @@ async function request(path, options = {}) {
   return data;
 }
 
+// Ubah bentuk data backend agar cocok dengan tampilan
+function normalizeProduct(p) {
+  return {
+    id: p.id,
+    name: p.name,
+    description: p.description,
+    price: p.price,
+    stock: p.stock,
+    image: p.image_url,
+    condition: p.condition || "New",
+    category: p.category?.name || "",
+    categoryId: p.category_id,
+  };
+}
+
 export const api = {
-  getProducts: (q = "", categoryId = "") =>
-    request(`/products?q=${encodeURIComponent(q)}${categoryId ? `&category_id=${categoryId}` : ""}`),
-  getProduct: (id) => request(`/products/${id}`),
+  getProducts: async (q = "", categoryId = "") => {
+    const list = await request(
+      `/products?q=${encodeURIComponent(q)}${categoryId ? `&category_id=${categoryId}` : ""}`
+    );
+    return list.map(normalizeProduct);
+  },
+  getProduct: async (id) => normalizeProduct(await request(`/products/${id}`)),
   getCategories: () => request("/categories"),
   register: (body) => request("/register", { method: "POST", body: JSON.stringify(body) }),
   login: async (email, password) => {

@@ -1,6 +1,9 @@
-
 <template>
-  <main class="detail-page" v-if="product">
+  <main v-if="loading" class="not-found">
+    <h2>Loading...</h2>
+  </main>
+
+  <main class="detail-page" v-else-if="product">
     <div class="breadcrumb">
       <RouterLink to="/">Home</RouterLink> /
       <RouterLink to="/products">Products</RouterLink> /
@@ -40,8 +43,12 @@
           </div>
         </div>
 
-        <button class="detail-cart-btn" @click="addToCart">
-          Add to Cart
+        <button
+          class="detail-cart-btn"
+          :disabled="product.stock < 1"
+          @click="addToCart"
+        >
+          {{ product.stock < 1 ? 'Out of Stock' : 'Add to Cart' }}
         </button>
 
         <p v-if="message" class="success-message">
@@ -58,82 +65,34 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, watch } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useCartStore } from '../stores/cart'
+import { api } from '../api'
 
 const cartStore = useCartStore()
-
 const route = useRoute()
+
 const quantity = ref(1)
 const message = ref('')
+const product = ref(null)
+const loading = ref(true)
 
-const products = [
-  {
-    id: 1,
-    name: 'Storage Organizer',
-    category: 'Storage & Organizer',
-    condition: 'New',
-    price: 85000,
-    stock: 15,
-    image: 'https://images.unsplash.com/photo-1598300056393-4aac492f4344?w=600',
-    description: 'Organizer praktis untuk menyimpan berbagai perlengkapan kamar kos agar lebih rapi dan teratur.'
-  },
-  {
-    id: 2,
-    name: 'Minimalist Desk Lamp',
-    category: 'Room Essentials',
-    condition: 'Pre-loved',
-    price: 55000,
-    stock: 3,
-    image: 'https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=600',
-    description: 'Lampu meja minimalis untuk membantu aktivitas belajar dan bekerja di kamar kos.'
-  },
-  {
-    id: 3,
-    name: 'Kitchen Utensils Set',
-    category: 'Kitchen & Dining',
-    condition: 'New',
-    price: 75000,
-    stock: 12,
-    image: 'https://images.unsplash.com/photo-1556911220-bff31c812dba?w=600',
-    description: 'Peralatan dapur praktis untuk memenuhi kebutuhan memasak sehari-hari.'
-  },
-  {
-    id: 4,
-    name: 'Cleaning Brush Set',
-    category: 'Cleaning Supplies',
-    condition: 'New',
-    price: 35000,
-    stock: 20,
-    image: 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=600',
-    description: 'Satu set perlengkapan kebersihan untuk menjaga kamar kos tetap bersih.'
-  },
-  {
-    id: 5,
-    name: 'Foldable Storage Shelf',
-    category: 'Storage & Organizer',
-    condition: 'Pre-loved',
-    price: 65000,
-    stock: 2,
-    image: 'https://images.unsplash.com/photo-1595428774223-ef52624120d2?w=600',
-    description: 'Rak penyimpanan lipat yang praktis dan hemat ruang untuk kamar kos.'
-  },
-  {
-    id: 6,
-    name: 'Dining Plate Set',
-    category: 'Kitchen & Dining',
-    condition: 'New',
-    price: 45000,
-    stock: 10,
-    image: 'https://images.unsplash.com/photo-1603199506016-b9a594b593c0?w=600',
-    description: 'Set perlengkapan makan untuk kebutuhan sehari-hari.'
+async function loadProduct() {
+  loading.value = true
+  message.value = ''
+  quantity.value = 1
+
+  try {
+    product.value = await api.getProduct(route.params.id)
+  } catch (error) {
+    product.value = null
+  } finally {
+    loading.value = false
   }
-]
+}
 
-const product = computed(() =>
-  products.find(item => item.id === Number(route.params.id))
-)
+watch(() => route.params.id, loadProduct, { immediate: true })
 
 function addToCart() {
   const success = cartStore.addItem(product.value, quantity.value)
