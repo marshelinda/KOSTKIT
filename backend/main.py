@@ -4,8 +4,9 @@ from typing import List, Optional
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy.orm import Session
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 import models, schemas
 from database import SessionLocal
@@ -21,7 +22,11 @@ app = FastAPI(title="KOSTKIT API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "https://kostkit.vercel.app"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "https://kostkit.vercel.app",
+    ],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -60,7 +65,7 @@ def list_products(q: Optional[str] = None, category_id: Optional[int] = None,
         query = query.filter(models.Product.name.ilike(f"%{q}%"))
     if category_id:
         query = query.filter(models.Product.category_id == category_id)
-    return query.all()
+    return query.order_by(models.Product.id).all()
 
 
 @app.get("/products/{product_id}", response_model=schemas.ProductOut)
@@ -100,8 +105,15 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
     p = db.get(models.Product, product_id)
     if not p:
         raise HTTPException(404, "Produk tidak ditemukan")
-    db.delete(p)
-    db.commit()
+    try:
+        db.delete(p)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            400, "Produk sudah ada di pesanan, jadi tidak bisa dihapus. "
+                 "Ubah stoknya jadi 0 saja."
+        )
     return {"detail": "Produk dihapus"}
 
 
@@ -131,6 +143,7 @@ def login(form: OAuth2PasswordRequestForm = Depends(),
 @app.get("/me", response_model=schemas.UserOut)
 def me(user=Depends(get_current_user)):
     return user
+
 
 # ---------- Orders ----------
 @app.post("/orders", response_model=schemas.OrderOut)
@@ -166,10 +179,19 @@ def my_orders(db: Session = Depends(get_db), user=Depends(get_current_user)):
             .order_by(models.Order.created_at.desc()).all())
 
 
-@app.get("/orders", response_model=List[schemas.OrderOut],
+@app.get("/orders", response_model=List[schemas.AdminOrderOut],
          dependencies=[Depends(require_admin)])
 def all_orders(db: Session = Depends(get_db)):
-    return db.query(models.Order).order_by(models.Order.created_at.desc()).all()
+    orders = db.query(models.Order).order_by(models.Order.created_at.desc()).all()
+    users = {u.id: u for u in db.query(models.User).all()}
+    result = []
+    for o in orders:
+        data = schemas.OrderOut.model_validate(o).model_dump()
+        u = users.get(o.user_id)
+        data["customer_name"] = u.name if u else None
+        data["customer_email"] = u.email if u else None
+        result.append(data)
+    return result
 
 
 @app.post("/orders/{order_id}/pay", response_model=schemas.OrderOut)
@@ -199,6 +221,7 @@ def update_order_status(order_id: int, data: schemas.StatusUpdate,
     return order
 
 
+# ---------- Admin ----------
 @app.get("/admin/summary", dependencies=[Depends(require_admin)])
 def sales_summary(db: Session = Depends(get_db)):
     day = func.date(models.Order.created_at)
@@ -207,3 +230,25 @@ def sales_summary(db: Session = Depends(get_db)):
             .filter(models.Order.payment_status == "paid")
             .group_by(day).order_by(day).all())
     return [{"date": str(d), "orders": c, "revenue": float(t)} for d, c, t in rows]
+
+
+@app.get("/admin/stats", dependencies=[Depends(require_admin)])
+def admin_stats(db: Session = Depends(get_db)):
+    paid = (models.Order.payment_status == "paid",
+            models.Order.status != "cancelled")
+    revenue = (db.query(func.coalesce(func.sum(models.Order.total), 0))
+               .filter(*paid).scalar())
+    total_orders = db.query(func.count(models.Order.id)).scalar()
+    total_products = db.query(func.count(models.Product.id)).scalar()
+    total_customers = (db.query(func.count(models.User.id))
+                       .filter(models.User.role == "customer").scalar())
+    month = func.to_char(models.Order.created_at, "YYYY-MM")
+    rows = (db.query(month, func.coalesce(func.sum(models.Order.total), 0))
+            .filter(*paid).group_by(month).order_by(month).all())
+    return {
+        "revenue": float(revenue),
+        "total_orders": total_orders,
+        "total_products": total_products,
+        "total_customers": total_customers,
+        "monthly": [{"month": m, "revenue": float(t)} for m, t in rows],
+    }

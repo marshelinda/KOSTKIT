@@ -64,5 +64,9 @@ class OrderOut(BaseModel):
     items: List[OrderItemOut]
     model_config = ConfigDict(from_attributes=True)
 
+class AdminOrderOut(OrderOut):
+    customer_name: Optional[str] = None
+    customer_email: Optional[str] = None
+
 class StatusUpdate(BaseModel):
     status: str
