@@ -1,4 +1,3 @@
-
 <template>
   <main class="orders-page">
 
@@ -31,7 +30,10 @@
           <span>{{ orders.length }} orders</span>
         </div>
 
-        <div v-if="orders.length > 0" class="orders-list">
+        <p v-if="loading" class="result-count">Loading orders...</p>
+        <p v-else-if="errorMessage" class="empty-result">{{ errorMessage }}</p>
+
+        <div v-else-if="orders.length > 0" class="orders-list">
           <article
             v-for="order in orders"
             :key="order.id"
@@ -40,31 +42,38 @@
             <div class="order-card-header">
               <div>
                 <p class="order-label">ORDER ID</p>
-                <strong>{{ order.id }}</strong>
+                <strong>#{{ order.id }}</strong>
               </div>
 
               <span
                 class="order-status"
-                :class="order.orderStatus.toLowerCase()"
+                :class="order.status.toLowerCase()"
               >
-                {{ order.orderStatus }}
+                {{ capitalize(order.status) }}
               </span>
             </div>
 
             <div class="order-date">
-              {{ formatDate(order.date) }}
+              {{ formatDate(order.created_at) }}
             </div>
 
             <div
               v-for="item in order.items"
-              :key="item.id"
+              :key="item.product_id"
               class="order-product"
             >
-              <img :src="item.image" :alt="item.name" />
+              <img
+                v-if="productOf(item.product_id)?.image"
+                :src="productOf(item.product_id).image"
+                :alt="productOf(item.product_id).name"
+              />
 
               <div class="order-product-info">
-                <h3>{{ item.name }}</h3>
-                <p>{{ item.condition }} · Quantity: {{ item.quantity }}</p>
+                <h3>{{ productOf(item.product_id)?.name || 'Product #' + item.product_id }}</h3>
+                <p>
+                  {{ productOf(item.product_id)?.condition || '' }}
+                  · Quantity: {{ item.quantity }}
+                </p>
                 <strong>
                   Rp{{ (item.price * item.quantity).toLocaleString('id-ID') }}
                 </strong>
@@ -73,13 +82,8 @@
 
             <div class="order-details">
               <div>
-                <span>Payment Method</span>
-                <strong>{{ order.paymentMethod }}</strong>
-              </div>
-
-              <div>
                 <span>Payment Status</span>
-                <strong>{{ order.paymentStatus }}</strong>
+                <strong>{{ capitalize(order.payment_status) }}</strong>
               </div>
 
               <div>
@@ -92,9 +96,17 @@
 
             <div class="order-address">
               <strong>Shipping Address</strong>
-              <p>{{ order.customer.fullName }} · {{ order.customer.phone }}</p>
-              <p>{{ order.customer.address }}</p>
+              <p style="white-space: pre-line">{{ order.address }}</p>
             </div>
+
+            <button
+              v-if="order.payment_status === 'unpaid' && order.status !== 'cancelled'"
+              class="checkout-btn"
+              :disabled="payingId === order.id"
+              @click="payNow(order.id)"
+            >
+              {{ payingId === order.id ? 'Processing...' : 'Pay Now (Simulation)' }}
+            </button>
           </article>
         </div>
 
@@ -230,11 +242,9 @@
 </template>
 
 <script setup>
-// Vue
 import { ref, onMounted } from 'vue'
-
-// Router
 import { RouterLink } from 'vue-router'
+import { api } from '../api'
 
 // Activity Tabs
 const tabs = [
@@ -247,20 +257,48 @@ const activeTab = ref('orders')
 
 // Activity Data
 const orders = ref([])
+const products = ref([])
 const rentals = ref([])
 const tradeIns = ref([])
 
+const loading = ref(true)
+const errorMessage = ref('')
+const payingId = ref(null)
+
+function productOf(id) {
+  return products.value.find(product => product.id === id)
+}
+
+function capitalize(text) {
+  if (!text) return ''
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
 // Load Customer Activities
-function loadActivities() {
+async function loadOrders() {
+  loading.value = true
+  errorMessage.value = ''
+
+  try {
+    const [orderList, productList] = await Promise.all([
+      api.myOrders(),
+      api.getProducts()
+    ])
+    orders.value = orderList
+    products.value = productList
+  } catch (error) {
+    errorMessage.value = error.message || 'Gagal memuat pesanan.'
+  } finally {
+    loading.value = false
+  }
+}
+
+function loadLocalActivities() {
   const user = JSON.parse(
     localStorage.getItem('kostkit-user') || 'null'
   )
 
   const email = user?.email
-
-  const allOrders = JSON.parse(
-    localStorage.getItem('kostkit-orders') || '[]'
-  )
 
   const allRentals = JSON.parse(
     localStorage.getItem('kostkit-rentals') || '[]'
@@ -270,10 +308,6 @@ function loadActivities() {
     localStorage.getItem('kostkit-tradeins') || '[]'
   )
 
-  orders.value = allOrders.filter(
-    order => order.customer?.email === email
-  )
-
   rentals.value = allRentals.filter(
     rental => rental.customerEmail === email
   )
@@ -281,6 +315,20 @@ function loadActivities() {
   tradeIns.value = allTradeIns.filter(
     request => request.customerEmail === email
   )
+}
+
+// Simulated payment
+async function payNow(orderId) {
+  payingId.value = orderId
+
+  try {
+    await api.payOrder(orderId)
+    await loadOrders()
+  } catch (error) {
+    errorMessage.value = error.message
+  } finally {
+    payingId.value = null
+  }
 }
 
 // Format Date
@@ -299,6 +347,7 @@ function formatDate(date) {
 }
 
 onMounted(() => {
-  loadActivities()
+  loadOrders()
+  loadLocalActivities()
 })
 </script>

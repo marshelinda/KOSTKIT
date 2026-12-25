@@ -1,4 +1,3 @@
-
 <template>
   <main class="checkout-page">
     <section class="checkout-header">
@@ -44,7 +43,7 @@
               value="Bank Transfer (Simulation)"
             />
             <span>
-              **Bank Transfer**
+              <strong>Bank Transfer</strong>
               <small>Simulated payment for assignment purposes</small>
             </span>
           </label>
@@ -56,14 +55,21 @@
               value="Cash on Delivery (Simulation)"
             />
             <span>
-              **Cash on Delivery**
+              <strong>Cash on Delivery</strong>
               <small>Simulated payment status</small>
             </span>
           </label>
         </div>
 
-        <button type="submit" class="place-order-btn">
-          Place Order
+        <p
+          v-if="errorMessage"
+          style="color: #b3261e; font-size: 14px; margin-bottom: 12px"
+        >
+          {{ errorMessage }}
+        </p>
+
+        <button type="submit" class="place-order-btn" :disabled="loading">
+          {{ loading ? 'Processing...' : 'Place Order' }}
         </button>
       </form>
 
@@ -109,7 +115,7 @@
       </aside>
     </section>
 
-    <section v-else class="empty-cart">
+    <section v-else-if="!orderResult" class="empty-cart">
       <h2>Your cart is empty</h2>
       <p>Add some products before proceeding to checkout.</p>
       <RouterLink to="/products" class="checkout-btn">
@@ -131,48 +137,72 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { reactive, ref, onMounted } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useCartStore } from '../stores/cart'
+import { useAuthStore } from '../stores/auth'
+import { api } from '../api'
 
 const cartStore = useCartStore()
+const authStore = useAuthStore()
 const router = useRouter()
 
 const orderResult = ref(null)
+const errorMessage = ref('')
+const loading = ref(false)
 
 const form = reactive({
-  fullName: '',
+  fullName: authStore.user?.name || '',
   phone: '',
   address: '',
   notes: '',
   paymentMethod: 'Bank Transfer (Simulation)'
 })
 
-function placeOrder() {
+onMounted(() => {
+  if (!authStore.isAuthenticated) {
+    router.push({ path: '/login', query: { redirect: '/checkout' } })
+  }
+})
+
+async function placeOrder() {
   if (cartStore.items.length === 0) return
 
-  const orders = JSON.parse(localStorage.getItem('kostkit-orders') || '[]')
+  errorMessage.value = ''
+  loading.value = true
 
-  const newOrder = {
-    id: `KST-${Date.now()}`,
-    date: new Date().toISOString(),
-    customer: {
-      fullName: form.fullName,
-      phone: form.phone,
-      address: form.address,
-      notes: form.notes
-    },
-    items: JSON.parse(JSON.stringify(cartStore.items)),
-    total: cartStore.totalPrice,
-    paymentMethod: form.paymentMethod,
-    paymentStatus: 'Pending',
-    orderStatus: 'Processing'
+  try {
+    const address = [
+      `${form.fullName} (${form.phone})`,
+      form.address,
+      form.notes ? `Catatan: ${form.notes}` : '',
+      `Pembayaran: ${form.paymentMethod}`
+    ]
+      .filter(Boolean)
+      .join('\n')
+
+    let order = await api.createOrder({
+      address,
+      items: cartStore.items.map(item => ({
+        product_id: item.id,
+        quantity: item.quantity
+      }))
+    })
+
+    // Simulasi: transfer bank langsung ditandai lunas
+    if (form.paymentMethod.startsWith('Bank Transfer')) {
+      order = await api.payOrder(order.id)
+    }
+
+    orderResult.value = {
+      id: order.id,
+      paymentStatus: order.payment_status
+    }
+    cartStore.clearCart()
+  } catch (error) {
+    errorMessage.value = error.message
+  } finally {
+    loading.value = false
   }
-
-  orders.unshift(newOrder)
-  localStorage.setItem('kostkit-orders', JSON.stringify(orders))
-
-  orderResult.value = newOrder
-  cartStore.clearCart()
 }
 </script>

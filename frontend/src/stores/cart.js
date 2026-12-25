@@ -1,10 +1,9 @@
-
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 
 export const useCartStore = defineStore('cart', () => {
   const items = ref(
-    JSON.parse(localStorage.getItem('kostkit-cart') || '[]')
+    JSON.parse(localStorage.getItem('kostkit-cart-v2') || '[]')
   )
 
   const totalItems = computed(() =>
@@ -19,7 +18,7 @@ export const useCartStore = defineStore('cart', () => {
   )
 
   function saveCart() {
-    localStorage.setItem('kostkit-cart', JSON.stringify(items.value))
+    localStorage.setItem('kostkit-cart-v2', JSON.stringify(items.value))
   }
 
   function addItem(product, quantity = 1) {
