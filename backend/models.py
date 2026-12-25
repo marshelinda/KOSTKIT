@@ -24,6 +24,7 @@ class Product(Base):
     price = Column(Float, nullable=False)
     stock = Column(Integer, default=0)
     image_url = Column(String(255))
+    condition = Column(String(20), default="New", server_default="New")
     category_id = Column(Integer, ForeignKey("categories.id"))
     category = relationship("Category")
 

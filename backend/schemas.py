@@ -16,9 +16,11 @@ class ProductCreate(BaseModel):
     stock: int = 0
     image_url: Optional[str] = None
     category_id: Optional[int] = None
+    condition: str = "New"
 
 class ProductOut(ProductCreate):
     id: int
+    category: Optional[CategoryOut] = None
     model_config = ConfigDict(from_attributes=True)
 
 class UserCreate(BaseModel):
