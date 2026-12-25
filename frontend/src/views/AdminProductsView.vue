@@ -1,4 +1,3 @@
-
 <template>
   <main class="admin-layout">
     <aside class="admin-sidebar">
@@ -47,6 +46,13 @@
           <div class="management-heading-icon">📦</div>
         </section>
 
+        <p
+          v-if="errorMessage"
+          style="color: #b3261e; font-size: 14px; margin: 0 0 16px"
+        >
+          {{ errorMessage }}
+        </p>
+
         <!-- STATISTICS -->
         <section class="management-stats">
           <div class="management-stat-card">
@@ -60,8 +66,8 @@
 
           <div class="management-stat-card">
             <div>
-              <span>Active Products</span>
-              <h3>{{ countStatus('Active') }}</h3>
+              <span>In Stock</span>
+              <h3>{{ inStockCount }}</h3>
               <small>Available in store</small>
             </div>
             <div class="management-stat-icon approved-icon">✓</div>
@@ -69,9 +75,9 @@
 
           <div class="management-stat-card">
             <div>
-              <span>Inactive Products</span>
-              <h3>{{ countStatus('Inactive') }}</h3>
-              <small>Not available in store</small>
+              <span>Out of Stock</span>
+              <h3>{{ products.length - inStockCount }}</h3>
+              <small>Need restocking</small>
             </div>
             <div class="management-stat-icon pending-icon">◷</div>
           </div>
@@ -104,12 +110,23 @@
 
               <label>
                 Category
-                <select v-model="form.category" required>
+                <select v-model="form.categoryId" required>
                   <option value="" disabled>Select category</option>
-                  <option>Room Essentials</option>
-                  <option>Kitchen & Dining</option>
-                  <option>Cleaning Supplies</option>
-                  <option>Storage</option>
+                  <option
+                    v-for="category in categories"
+                    :key="category.id"
+                    :value="category.id"
+                  >
+                    {{ category.name }}
+                  </option>
+                </select>
+              </label>
+
+              <label>
+                Condition
+                <select v-model="form.condition" required>
+                  <option>New</option>
+                  <option>Pre-loved</option>
                 </select>
               </label>
 
@@ -122,11 +139,21 @@
                 Stock
                 <input v-model.number="form.stock" type="number" min="0" placeholder="Available stock" required />
               </label>
+
+              <label>
+                Image URL
+                <input v-model="form.imageUrl" type="text" placeholder="https://..." />
+              </label>
+
+              <label>
+                Description
+                <input v-model="form.description" type="text" placeholder="Short product description" />
+              </label>
             </div>
 
             <div class="product-management-actions">
-              <button type="submit" class="management-submit-btn">
-                {{ editingId ? 'Save Changes' : 'Add Product' }}
+              <button type="submit" class="management-submit-btn" :disabled="saving">
+                {{ saving ? 'Saving...' : editingId ? 'Save Changes' : 'Add Product' }}
               </button>
 
               <button
@@ -151,7 +178,11 @@
             <span class="management-count">{{ products.length }} Products</span>
           </div>
 
-          <div v-if="products.length" class="management-table-wrapper">
+          <div v-if="loading" class="management-empty">
+            <h3>Loading products...</h3>
+          </div>
+
+          <div v-else-if="products.length" class="management-table-wrapper">
             <table class="management-table">
               <thead>
                 <tr>
@@ -168,7 +199,15 @@
                 <tr v-for="product in products" :key="product.id">
                   <td>
                     <div class="product-table-name">
-                      <div class="product-table-icon">📦</div>
+                      <div class="product-table-icon">
+                        <img
+                          v-if="product.image"
+                          :src="product.image"
+                          :alt="product.name"
+                          style="width: 100%; height: 100%; object-fit: cover; border-radius: inherit"
+                        />
+                        <span v-else>📦</span>
+                      </div>
                       <strong>{{ product.name }}</strong>
                     </div>
                   </td>
@@ -177,16 +216,13 @@
                   <td>{{ formatPrice(product.price) }}</td>
                   <td>{{ product.stock }} units</td>
 
-                  <!-- ONE STATUS COLUMN -->
                   <td>
-                    <select
-                      class="management-select"
-                      :value="product.status || 'Active'"
-                      @change="updateStatus(product.id, $event.target.value)"
+                    <span
+                      class="order-status"
+                      :class="product.stock > 0 ? 'completed' : 'cancelled'"
                     >
-                      <option value="Active">Active</option>
-                      <option value="Inactive">Inactive</option>
-                    </select>
+                      {{ product.stock > 0 ? 'In Stock' : 'Out of Stock' }}
+                    </span>
                   </td>
 
                   <td>
@@ -221,19 +257,29 @@
 import { ref, computed, onMounted } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import { api } from '../api'
 
 const router = useRouter()
 const authStore = useAuthStore()
 
 const products = ref([])
+const categories = ref([])
 const editingId = ref(null)
+const loading = ref(true)
+const saving = ref(false)
+const errorMessage = ref('')
 
-const form = ref({
+const emptyForm = () => ({
   name: '',
-  category: '',
+  categoryId: '',
+  condition: 'New',
   price: '',
-  stock: ''
+  stock: '',
+  imageUrl: '',
+  description: ''
 })
+
+const form = ref(emptyForm())
 
 const currentDate = new Date().toLocaleDateString('en-US', {
   weekday: 'short',
@@ -246,75 +292,55 @@ const totalStock = computed(() =>
   products.value.reduce((total, product) => total + Number(product.stock || 0), 0)
 )
 
-function loadProducts() {
-  const saved = localStorage.getItem('kostkit-products')
+const inStockCount = computed(() =>
+  products.value.filter(product => product.stock > 0).length
+)
 
-  if (saved) {
-    products.value = JSON.parse(saved)
-  } else {
-    products.value = [
-      {
-        id: 1,
-        name: 'Foldable Study Table',
-        category: 'Room Essentials',
-        price: 150000,
-        stock: 10,
-        status: 'Active'
-      },
-      {
-        id: 2,
-        name: 'Storage Organizer',
-        category: 'Storage',
-        price: 75000,
-        stock: 15,
-        status: 'Active'
-      },
-      {
-        id: 3,
-        name: 'Kitchen Rack',
-        category: 'Kitchen & Dining',
-        price: 95000,
-        stock: 8,
-        status: 'Active'
-      }
-    ]
+async function loadData() {
+  errorMessage.value = ''
 
-    saveProducts()
+  try {
+    const [productList, categoryList] = await Promise.all([
+      api.getProducts(),
+      api.getCategories()
+    ])
+    products.value = productList
+    categories.value = categoryList
+  } catch (error) {
+    errorMessage.value = 'Gagal memuat produk: ' + error.message
+  } finally {
+    loading.value = false
   }
 }
 
-function saveProducts() {
-  localStorage.setItem('kostkit-products', JSON.stringify(products.value))
-}
+async function saveProduct() {
+  errorMessage.value = ''
+  saving.value = true
 
-function saveProduct() {
-  if (editingId.value) {
-    const index = products.value.findIndex(
-      product => product.id === editingId.value
-    )
+  const payload = {
+    name: form.value.name,
+    description: form.value.description || null,
+    price: Number(form.value.price),
+    stock: Number(form.value.stock),
+    image_url: form.value.imageUrl || null,
+    condition: form.value.condition,
+    category_id: Number(form.value.categoryId)
+  }
 
-    if (index !== -1) {
-      products.value[index] = {
-        ...products.value[index],
-        name: form.value.name,
-        category: form.value.category,
-        price: Number(form.value.price),
-        stock: Number(form.value.stock)
-      }
+  try {
+    if (editingId.value) {
+      await api.updateProduct(editingId.value, payload)
+    } else {
+      await api.createProduct(payload)
     }
-  } else {
-    products.value.push({
-      id: Date.now(),
-      name: form.value.name,
-      category: form.value.category,
-      price: Number(form.value.price),
-      stock: Number(form.value.stock),
-      status: 'Active'
-    })
-  }
 
-  saveProducts()
-  resetForm()
+    resetForm()
+    await loadData()
+  } catch (error) {
+    errorMessage.value = error.message
+  } finally {
+    saving.value = false
+  }
 }
 
 function editProduct(product) {
@@ -322,45 +348,34 @@ function editProduct(product) {
 
   form.value = {
     name: product.name,
-    category: product.category,
+    categoryId: product.categoryId,
+    condition: product.condition,
     price: product.price,
-    stock: product.stock
+    stock: product.stock,
+    imageUrl: product.image || '',
+    description: product.description || ''
   }
 
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
-function deleteProduct(id) {
+async function deleteProduct(id) {
   if (!confirm('Are you sure you want to delete this product?')) return
 
-  products.value = products.value.filter(product => product.id !== id)
-  saveProducts()
+  errorMessage.value = ''
 
-  if (editingId.value === id) resetForm()
-}
-
-function updateStatus(id, newStatus) {
-  const product = products.value.find(item => item.id === id)
-  if (!product) return
-
-  product.status = newStatus
-  saveProducts()
-}
-
-function countStatus(status) {
-  return products.value.filter(
-    product => (product.status || 'Active') === status
-  ).length
+  try {
+    await api.deleteProduct(id)
+    if (editingId.value === id) resetForm()
+    await loadData()
+  } catch (error) {
+    errorMessage.value = error.message
+  }
 }
 
 function resetForm() {
   editingId.value = null
-  form.value = {
-    name: '',
-    category: '',
-    price: '',
-    stock: ''
-  }
+  form.value = emptyForm()
 }
 
 function formatPrice(price) {
@@ -376,5 +391,5 @@ function handleLogout() {
   router.push('/login')
 }
 
-onMounted(loadProducts)
+onMounted(loadData)
 </script>

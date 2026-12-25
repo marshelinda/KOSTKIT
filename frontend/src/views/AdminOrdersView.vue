@@ -1,4 +1,3 @@
-
 <template>
   <main class="admin-layout">
     <aside class="admin-sidebar">
@@ -48,6 +47,13 @@
           <div class="management-heading-icon">🛍</div>
         </section>
 
+        <p
+          v-if="errorMessage"
+          style="color: #b3261e; font-size: 14px; margin: 0 0 16px"
+        >
+          {{ errorMessage }}
+        </p>
+
         <!-- STATISTICS -->
         <section class="management-stats">
           <div class="management-stat-card">
@@ -62,7 +68,7 @@
           <div class="management-stat-card">
             <div>
               <span>Pending</span>
-              <h3>{{ countStatus('Pending') }}</h3>
+              <h3>{{ countStatus('pending') }}</h3>
               <small>Waiting for confirmation</small>
             </div>
             <div class="management-stat-icon pending-icon">◷</div>
@@ -71,7 +77,7 @@
           <div class="management-stat-card">
             <div>
               <span>Processing</span>
-              <h3>{{ countStatus('Processing') }}</h3>
+              <h3>{{ countStatus('processing') }}</h3>
               <small>Being prepared</small>
             </div>
             <div class="management-stat-icon approved-icon">▤</div>
@@ -80,7 +86,7 @@
           <div class="management-stat-card">
             <div>
               <span>Completed</span>
-              <h3>{{ countStatus('Completed') }}</h3>
+              <h3>{{ countStatus('completed') }}</h3>
               <small>Successfully delivered</small>
             </div>
             <div class="management-stat-icon completed-icon">✓</div>
@@ -97,7 +103,11 @@
             <span class="management-count">{{ orders.length }} Orders</span>
           </div>
 
-          <div v-if="orders.length" class="management-table-wrapper">
+          <div v-if="loading" class="management-empty">
+            <h3>Loading orders...</h3>
+          </div>
+
+          <div v-else-if="orders.length" class="management-table-wrapper">
             <table class="management-table orders-management-table">
               <thead>
                 <tr>
@@ -105,27 +115,26 @@
                   <th>Customer</th>
                   <th>Items</th>
                   <th>Total</th>
+                  <th>Payment</th>
                   <th>Order Date</th>
                   <th>Status</th>
                 </tr>
               </thead>
 
               <tbody>
-                <tr v-for="(order, index) in orders" :key="order.id || order.orderId || index">
+                <tr v-for="order in orders" :key="order.id">
                   <td>
-                    <strong class="order-id">
-                      {{ order.orderId || order.id || `ORD-${index + 1}` }}
-                    </strong>
+                    <strong class="order-id">#{{ order.id }}</strong>
                   </td>
 
                   <td>
                     <div class="management-customer">
                       <div class="customer-initial">
-                        {{ (getCustomerName(order) || 'C').charAt(0).toUpperCase() }}
+                        {{ (order.customer_name || 'C').charAt(0).toUpperCase() }}
                       </div>
                       <div>
-                        <strong>{{ getCustomerName(order) }}</strong>
-                        <small>{{ getCustomerEmail(order) }}</small>
+                        <strong>{{ order.customer_name || 'Customer' }}</strong>
+                        <small>{{ order.customer_email || '-' }}</small>
                       </div>
                     </div>
                   </td>
@@ -138,28 +147,36 @@
 
                   <td>
                     <strong class="order-total">
-                      {{ formatPrice(getOrderTotal(order)) }}
+                      {{ formatPrice(order.total) }}
                     </strong>
                   </td>
 
                   <td>
-                    <span class="management-date">
-                      {{ formatDate(order.date || order.createdAt) }}
+                    <span
+                      class="order-status"
+                      :class="order.payment_status === 'paid' ? 'completed' : 'pending'"
+                    >
+                      {{ capitalize(order.payment_status) }}
                     </span>
                   </td>
 
-                  <!-- ONE STATUS COLUMN -->
+                  <td>
+                    <span class="management-date">
+                      {{ formatDate(order.created_at) }}
+                    </span>
+                  </td>
+
                   <td>
                     <select
                       class="management-select"
-                      :value="order.status || 'Pending'"
-                      @change="updateStatus(index, $event.target.value)"
+                      :value="order.status"
+                      @change="updateStatus(order, $event.target.value)"
                     >
-                      <option value="Pending">Pending</option>
-                      <option value="Processing">Processing</option>
-                      <option value="Shipped">Shipped</option>
-                      <option value="Completed">Completed</option>
-                      <option value="Cancelled">Cancelled</option>
+                      <option value="pending">Pending</option>
+                      <option value="processing">Processing</option>
+                      <option value="shipped">Shipped</option>
+                      <option value="completed">Completed</option>
+                      <option value="cancelled">Cancelled</option>
                     </select>
                   </td>
                 </tr>
@@ -184,11 +201,15 @@
 import { ref, onMounted } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import { api } from '../api'
 
 const router = useRouter()
 const authStore = useAuthStore()
 
 const orders = ref([])
+const products = ref([])
+const loading = ref(true)
+const errorMessage = ref('')
 
 const currentDate = new Date().toLocaleDateString('en-US', {
   weekday: 'short',
@@ -197,81 +218,64 @@ const currentDate = new Date().toLocaleDateString('en-US', {
   year: 'numeric'
 })
 
-// Load customer orders
-function loadOrders() {
-  orders.value = JSON.parse(
-    localStorage.getItem('kostkit-orders') || '[]'
-  )
+// Load orders dari backend
+async function loadOrders() {
+  errorMessage.value = ''
+
+  try {
+    const [orderList, productList] = await Promise.all([
+      api.allOrders(),
+      api.getProducts()
+    ])
+    orders.value = orderList
+    products.value = productList
+  } catch (error) {
+    errorMessage.value = 'Gagal memuat pesanan: ' + error.message
+  } finally {
+    loading.value = false
+  }
 }
 
-// Update existing order status only
-function updateStatus(index, newStatus) {
-  if (!orders.value[index]) return
+// Update status pesanan lewat backend
+async function updateStatus(order, newStatus) {
+  errorMessage.value = ''
 
-  orders.value[index].status = newStatus
-
-  localStorage.setItem(
-    'kostkit-orders',
-    JSON.stringify(orders.value)
-  )
+  try {
+    const updated = await api.updateOrderStatus(order.id, newStatus)
+    order.status = updated.status
+  } catch (error) {
+    errorMessage.value = error.message
+    await loadOrders()
+  }
 }
 
-// Customer information
-function getCustomerName(order) {
-  return (
-    order.customerName ||
-    order.name ||
-    order.user?.name ||
-    order.customer?.name ||
-    'Customer'
-  )
-}
-
-function getCustomerEmail(order) {
-  return (
-    order.customerEmail ||
-    order.email ||
-    order.user?.email ||
-    order.customer?.email ||
-    '-'
-  )
+function productOf(id) {
+  return products.value.find(product => product.id === id)
 }
 
 // Order items
 function getItemSummary(order) {
-  const items = order.items || order.products || []
+  const items = order.items || []
 
-  if (Array.isArray(items) && items.length) {
-    const firstItem = items[0]
-    const name = firstItem.name || firstItem.productName || firstItem.title || 'Product'
-    const quantity = firstItem.quantity || 1
+  if (!items.length) return 'Order items'
 
-    if (items.length === 1) {
-      return `${name} × ${quantity}`
-    }
+  const first = items[0]
+  const name = productOf(first.product_id)?.name || `Product #${first.product_id}`
 
-    return `${name} × ${quantity} + ${items.length - 1} more`
+  if (items.length === 1) {
+    return `${name} × ${first.quantity}`
   }
 
-  return order.itemName || order.productName || 'Order items'
+  return `${name} × ${first.quantity} + ${items.length - 1} more`
 }
 
-// Total price
-function getOrderTotal(order) {
-  return (
-    order.total ??
-    order.totalPrice ??
-    order.grandTotal ??
-    order.amount ??
-    0
-  )
-}
-
-// Count status
 function countStatus(status) {
-  return orders.value.filter(
-    order => (order.status || 'Pending') === status
-  ).length
+  return orders.value.filter(order => order.status === status).length
+}
+
+function capitalize(text) {
+  if (!text) return ''
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
 // Format price

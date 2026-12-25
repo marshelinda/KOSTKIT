@@ -33,6 +33,10 @@ export const api = {
     return list.map(normalizeProduct);
   },
   getProduct: async (id) => normalizeProduct(await request(`/products/${id}`)),
+  createProduct: (body) => request("/products", { method: "POST", body: JSON.stringify(body) }),
+  updateProduct: (id, body) =>
+    request(`/products/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteProduct: (id) => request(`/products/${id}`, { method: "DELETE" }),
   getCategories: () => request("/categories"),
   register: (body) => request("/register", { method: "POST", body: JSON.stringify(body) }),
   login: async (email, password) => {
@@ -55,4 +59,5 @@ export const api = {
   updateOrderStatus: (id, status) =>
     request(`/orders/${id}/status`, { method: "PUT", body: JSON.stringify({ status }) }),
   summary: () => request("/admin/summary"),
+  stats: () => request("/admin/stats"),
 };

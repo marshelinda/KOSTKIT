@@ -1,4 +1,3 @@
-
 <template>
   <main class="admin-layout">
 
@@ -83,6 +82,13 @@
         <div class="welcome-icon">✦</div>
       </section>
 
+      <p
+        v-if="errorMessage"
+        style="color: #b3261e; font-size: 14px; margin: 0 0 16px"
+      >
+        {{ errorMessage }}
+      </p>
+
 
       <!-- STATISTICS -->
       <section class="admin-stats">
@@ -92,8 +98,8 @@
             <span>Total Revenue</span>
             <div class="stat-icon revenue-icon">Rp</div>
           </div>
-          <h2>Rp 8.450.000</h2>
-          <small class="stat-note">From completed orders</small>
+          <h2>{{ formatPrice(stats.revenue) }}</h2>
+          <small class="stat-note">From paid orders</small>
         </div>
 
         <div class="stat-card">
@@ -110,8 +116,8 @@
             <span>Total Products</span>
             <div class="stat-icon products-icon">□</div>
           </div>
-          <h2>48</h2>
-          <small class="stat-note">Active products</small>
+          <h2>{{ stats.total_products }}</h2>
+          <small class="stat-note">Products in store</small>
         </div>
 
         <div class="stat-card">
@@ -119,7 +125,7 @@
             <span>Total Customers</span>
             <div class="stat-icon customers-icon">♙</div>
           </div>
-          <h2>89</h2>
+          <h2>{{ stats.total_customers }}</h2>
           <small class="stat-note">Registered customers</small>
         </div>
 
@@ -140,11 +146,7 @@
 
         <div class="sales-chart">
           <div class="chart-y-axis">
-            <span>10M</span>
-            <span>7.5M</span>
-            <span>5M</span>
-            <span>2.5M</span>
-            <span>0</span>
+            <span v-for="(label, index) in yAxis" :key="index">{{ label }}</span>
           </div>
 
           <div class="chart-content">
@@ -175,6 +177,10 @@
             </div>
           </div>
         </div>
+
+        <p v-if="salesData.length === 0" class="stat-note" style="padding: 0 24px 12px">
+          No paid orders yet.
+        </p>
 
         <div class="chart-legend">
           <span></span>
@@ -361,53 +367,60 @@
 
 
 <script setup>
-// Vue
 import { ref, computed, onMounted } from 'vue'
-
-// Vue Router
 import { RouterLink, useRouter } from 'vue-router'
-
-// Authentication Store
 import { useAuthStore } from '../stores/auth'
+import { api } from '../api'
 
 const router = useRouter()
 const authStore = useAuthStore()
 
-// Current Date
 const currentDate = new Date().toLocaleDateString('en-GB', {
   day: 'numeric',
   month: 'long',
   year: 'numeric'
 })
 
-// Sales Chart Data (Demo)
-const salesData = [
-  { month: 'May', height: 35, value: 'Rp 3.5M' },
-  { month: 'Jun', height: 48, value: 'Rp 4.8M' },
-  { month: 'Jul', height: 42, value: 'Rp 4.2M' },
-  { month: 'Aug', height: 65, value: 'Rp 6.5M' },
-  { month: 'Sep', height: 55, value: 'Rp 5.5M' },
-  { month: 'Oct', height: 78, value: 'Rp 7.8M' },
-  { month: 'Nov', height: 85, value: 'Rp 8.5M' }
+const monthNames = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
 ]
 
-// Activity Data
+// Data dari backend
+const stats = ref({
+  revenue: 0,
+  total_orders: 0,
+  total_products: 0,
+  total_customers: 0,
+  monthly: []
+})
 const orders = ref([])
+const errorMessage = ref('')
+
+// Data rental dan trade-in (masih dari localStorage)
 const rentals = ref([])
 const tradeIns = ref([])
 
-// Total Activities
 const totalActivities = computed(() => {
-  return orders.value.length +
+  return stats.value.total_orders +
     rentals.value.length +
     tradeIns.value.length
 })
 
-// Load Data from LocalStorage
-function loadActivities() {
-  orders.value = JSON.parse(
-    localStorage.getItem('kostkit-orders') || '[]'
-  )
+async function loadDashboard() {
+  errorMessage.value = ''
+
+  try {
+    const [statsData, orderList] = await Promise.all([
+      api.stats(),
+      api.allOrders()
+    ])
+    stats.value = statsData
+    orders.value = orderList
+  } catch (error) {
+    errorMessage.value =
+      'Gagal memuat data dashboard: ' + error.message
+  }
 
   rentals.value = JSON.parse(
     localStorage.getItem('kostkit-rentals') || '[]'
@@ -417,6 +430,37 @@ function loadActivities() {
     localStorage.getItem('kostkit-tradeins') || '[]'
   )
 }
+
+// SALES CHART
+const lastMonths = computed(() => stats.value.monthly.slice(-7))
+
+const chartMax = computed(() =>
+  Math.max(0, ...lastMonths.value.map(item => item.revenue))
+)
+
+const salesData = computed(() => {
+  return lastMonths.value.map(item => ({
+    month: monthNames[Number(item.month.split('-')[1]) - 1],
+    height: chartMax.value
+      ? Math.max((item.revenue / chartMax.value) * 100, 4)
+      : 0,
+    value: formatPrice(item.revenue)
+  }))
+})
+
+function formatShort(number) {
+  if (number >= 1000000) {
+    return (number / 1000000).toFixed(1).replace('.0', '') + 'M'
+  }
+  if (number >= 1000) {
+    return Math.round(number / 1000) + 'K'
+  }
+  return String(Math.round(number))
+}
+
+const yAxis = computed(() =>
+  [1, 0.75, 0.5, 0.25, 0].map(f => formatShort(chartMax.value * f))
+)
 
 // Format Date
 function formatDate(date) {
@@ -469,27 +513,22 @@ function formatPrice(price) {
   }).format(Number(price) || 0)
 }
 
+function capitalize(text) {
+  if (!text) return ''
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
 
-// RECENT PRODUCT ORDERS
+
+// RECENT PRODUCT ORDERS (dari backend)
 const recentOrders = computed(() => {
-  return orders.value
-    .map((order, index) => ({
-      key: `order-${order.id || index}`,
-      reference: order.id
-        ? `#${order.id}`
-        : `#ORDER-${index + 1}`,
-      customer:
-        order.customer?.name ||
-        order.customerName ||
-        order.customer?.email ||
-        '-',
-      date: formatDate(order.date || order.createdAt),
-      timestamp: getTimestamp(order.date || order.createdAt),
-      total: formatPrice(order.total),
-      status: order.status || 'Pending'
-    }))
-    .sort((a, b) => b.timestamp - a.timestamp)
-    .slice(0, 5)
+  return orders.value.slice(0, 5).map(order => ({
+    key: `order-${order.id}`,
+    reference: `#${order.id}`,
+    customer: order.customer_name || order.customer_email || '-',
+    date: formatDate(order.created_at),
+    total: formatPrice(order.total),
+    status: capitalize(order.status) || 'Pending'
+  }))
 })
 
 
@@ -535,6 +574,5 @@ function handleLogout() {
   router.push('/login')
 }
 
-// Load Activities when Dashboard Opens
-onMounted(loadActivities)
+onMounted(loadDashboard)
 </script>
