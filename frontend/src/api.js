@@ -6,6 +6,15 @@ async function request(path, options = {}) {
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(API_URL + path, { ...options, headers });
   const data = await res.json().catch(() => null);
+
+  // Sesi login sudah berakhir: bersihkan data login lalu ke halaman login
+  if (res.status === 401 && token) {
+    localStorage.removeItem("token");
+    localStorage.removeItem("kostkit-user");
+    window.location.href = "/login";
+    throw new Error("Sesi berakhir, silakan login lagi.");
+  }
+
   if (!res.ok) throw new Error(data?.detail || "Terjadi kesalahan");
   return data;
 }
