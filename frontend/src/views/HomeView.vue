@@ -1,4 +1,3 @@
-
 <template>
   <main class="home-page">
 
@@ -72,38 +71,16 @@
       </div>
 
       <div class="home-category-grid">
-        <RouterLink to="/products" class="home-category-card">
-          <span class="home-category-icon">🛏️</span>
+        <RouterLink
+          v-for="category in categories"
+          :key="category.id"
+          to="/products"
+          class="home-category-card"
+        >
+          <span class="home-category-icon">{{ infoOf(category.name).icon }}</span>
           <div>
-            <h3>Room Essentials</h3>
-            <p>Perlengkapan kamar</p>
-          </div>
-          <span class="home-category-arrow">↗</span>
-        </RouterLink>
-
-        <RouterLink to="/products" class="home-category-card">
-          <span class="home-category-icon">🍽️</span>
-          <div>
-            <h3>Kitchen & Dining</h3>
-            <p>Peralatan makan dan dapur</p>
-          </div>
-          <span class="home-category-arrow">↗</span>
-        </RouterLink>
-
-        <RouterLink to="/products" class="home-category-card">
-          <span class="home-category-icon">🧹</span>
-          <div>
-            <h3>Cleaning Supplies</h3>
-            <p>Perlengkapan kebersihan</p>
-          </div>
-          <span class="home-category-arrow">↗</span>
-        </RouterLink>
-
-        <RouterLink to="/products" class="home-category-card">
-          <span class="home-category-icon">📦</span>
-          <div>
-            <h3>Storage & Organizer</h3>
-            <p>Penyimpanan lebih praktis</p>
+            <h3>{{ category.name }}</h3>
+            <p>{{ infoOf(category.name).description }}</p>
           </div>
           <span class="home-category-arrow">↗</span>
         </RouterLink>
@@ -129,55 +106,34 @@
 
       <div class="home-product-grid">
 
-        <RouterLink to="/products" class="home-product-card">
+        <RouterLink
+          v-for="product in featured"
+          :key="product.id"
+          :to="`/products/${product.id}`"
+          class="home-product-card"
+        >
           <div class="home-product-image">
-            <img
-              src="https://images.unsplash.com/photo-1598300056393-4aac492f4344?w=600"
-              alt="Storage organizer"
-            />
-            <span class="home-product-tag">NEW</span>
+            <img :src="product.image" :alt="product.name" />
+            <span
+              class="home-product-tag"
+              :class="{ preloved: product.condition === 'Pre-loved' }"
+            >
+              {{ product.condition.toUpperCase() }}
+            </span>
           </div>
 
           <div class="home-product-info">
-            <span>STORAGE & ORGANIZER</span>
-            <h3>Storage Organizer</h3>
-            <strong>Rp85.000</strong>
-          </div>
-        </RouterLink>
-
-        <RouterLink to="/products" class="home-product-card">
-          <div class="home-product-image">
-            <img
-              src="https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=600"
-              alt="Minimalist desk lamp"
-            />
-            <span class="home-product-tag preloved">PRE-LOVED</span>
-          </div>
-
-          <div class="home-product-info">
-            <span>ROOM ESSENTIALS</span>
-            <h3>Minimalist Desk Lamp</h3>
-            <strong>Rp55.000</strong>
-          </div>
-        </RouterLink>
-
-        <RouterLink to="/products" class="home-product-card">
-          <div class="home-product-image">
-            <img
-              src="https://images.unsplash.com/photo-1494438639946-1ebd1d20bf85?w=600"
-              alt="Desk essentials"
-            />
-            <span class="home-product-tag">NEW</span>
-          </div>
-
-          <div class="home-product-info">
-            <span>ROOM ESSENTIALS</span>
-            <h3>Desk Essentials</h3>
-            <strong>Rp120.000</strong>
+            <span>{{ product.category.toUpperCase() }}</span>
+            <h3>{{ product.name }}</h3>
+            <strong>Rp{{ product.price.toLocaleString('id-ID') }}</strong>
           </div>
         </RouterLink>
 
       </div>
+
+      <p v-if="featured.length === 0" class="empty-result">
+        Produk belum tersedia.
+      </p>
     </section>
 
 
@@ -203,6 +159,38 @@
 </template>
 
 <script setup>
-// Vue Router
+import { ref, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
+import { api } from '../api'
+
+const categories = ref([])
+const featured = ref([])
+
+// Ikon dan keterangan kategori (tidak disimpan di database)
+const categoryInfo = {
+  'Room Essentials': { icon: '🛏️', description: 'Perlengkapan kamar' },
+  'Kitchen & Dining': { icon: '🍽️', description: 'Peralatan makan dan dapur' },
+  'Cleaning Supplies': { icon: '🧹', description: 'Perlengkapan kebersihan' },
+  'Storage & Organizer': { icon: '📦', description: 'Penyimpanan lebih praktis' }
+}
+
+function infoOf(name) {
+  return categoryInfo[name] || { icon: '📦', description: '' }
+}
+
+onMounted(async () => {
+  try {
+    const [categoryList, productList] = await Promise.all([
+      api.getCategories(),
+      api.getProducts()
+    ])
+
+    categories.value = categoryList
+    featured.value = productList
+      .filter(product => product.stock > 0)
+      .slice(0, 3)
+  } catch (error) {
+    // Kalau backend belum jalan, bagian ini dibiarkan kosong
+  }
+})
 </script>
