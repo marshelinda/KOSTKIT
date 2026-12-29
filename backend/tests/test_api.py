@@ -232,3 +232,5 @@ def test_admin_can_update_order_status(client):
 
     listing = client.get("/orders", headers=admin).json()
     assert listing[0]["customer_email"] == "customer@kostkit.com"
+
+    assert listing[0]["customer_email"] == "customer@kostkit.com"

@@ -15,7 +15,13 @@ async function request(path, options = {}) {
     throw new Error("Sesi berakhir, silakan login lagi.");
   }
 
-  if (!res.ok) throw new Error(data?.detail || "Terjadi kesalahan");
+  if (!res.ok) {
+    const detail = data?.detail;
+    const message = Array.isArray(detail)
+      ? detail[0]?.msg || "Data tidak valid"
+      : detail;
+    throw new Error(message || "Terjadi kesalahan");
+  }
   return data;
 }
 
